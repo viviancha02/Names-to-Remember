@@ -1,7 +1,69 @@
+/* 화면 전체를 캔버스로 쓰기 위해 여백을 모두 없앱니다 */
 html, body {
   margin: 0;
   padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #cfe8f8;
+  font-family: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
+
+main {
+  height: 100%;
+}
+
 canvas {
   display: block;
+}
+
+/* 왼쪽 상단의 세로 종이 입력창 */
+#nameInput {
+  position: fixed;
+  top: 24px;
+  left: 32px;
+  width: 78px;
+  height: calc(100vh - 48px);
+  box-sizing: border-box;
+
+  padding: 24px 14px;
+  border: none;
+  outline: none;
+  resize: none;
+
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fffdf6 0%, #fdf6ea 100%);
+
+  /* 종이 위에 살짝 놓인 느낌의 그림자 */
+  box-shadow:
+    0 10px 26px rgba(120, 150, 180, 0.28),
+    inset 0 0 0 1px rgba(180, 160, 130, 0.16);
+  transform: rotate(-1.2deg);
+
+  /* 글자가 위에서 아래로, 세로로 쓰이게 합니다 */
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+
+  font-family: inherit;
+  font-size: 21px;
+  letter-spacing: 5px;
+  line-height: 1.4;
+  color: #6b5c74;
+  caret-color: #b79ce0;
+
+  z-index: 2;
+}
+
+#nameInput::placeholder {
+  color: #b9aebf;
+  letter-spacing: 2px;
+}
+
+/* 작은 화면에서는 입력창을 조금 좁게 */
+@media (max-width: 600px) {
+  #nameInput {
+    left: 16px;
+    width: 64px;
+    font-size: 18px;
+    padding: 18px 12px;
+  }
 }
