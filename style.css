@@ -4,8 +4,8 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: #cfe8f8;
-  font-family: "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  background: #181a1d;
+  font-family: "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 
 main {
@@ -16,54 +16,86 @@ canvas {
   display: block;
 }
 
-/* 왼쪽 상단의 세로 종이 입력창 */
+/* 전체 화면 위에 얹는 필름 그레인 */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.7;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+/* 심플한 세로 입력창 */
 #nameInput {
   position: fixed;
-  top: 24px;
-  left: 32px;
-  width: 78px;
-  height: calc(100vh - 48px);
+  top: 32px;
+  left: 36px;
+  width: 58px;
+  height: calc(100vh - 64px);
   box-sizing: border-box;
 
-  padding: 24px 14px;
-  border: none;
+  padding: 18px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 0;
   outline: none;
   resize: none;
 
-  border-radius: 8px;
-  background: linear-gradient(180deg, #fffdf6 0%, #fdf6ea 100%);
+  background: rgba(255, 255, 255, 0.03);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 
-  /* 종이 위에 살짝 놓인 느낌의 그림자 */
-  box-shadow:
-    0 10px 26px rgba(120, 150, 180, 0.28),
-    inset 0 0 0 1px rgba(180, 160, 130, 0.16);
-  transform: rotate(-1.2deg);
-
-  /* 글자가 위에서 아래로, 세로로 쓰이게 합니다 */
   writing-mode: vertical-rl;
   text-orientation: upright;
 
   font-family: inherit;
-  font-size: 21px;
-  letter-spacing: 5px;
-  line-height: 1.4;
-  color: #6b5c74;
-  caret-color: #b79ce0;
+  font-size: 13px;
+  letter-spacing: 3px;
+  line-height: 1.5;
+  color: #e6ebf4;
+  caret-color: #c8d6ee;
 
   z-index: 2;
+  transition: border-color 0.3s ease;
+}
+
+#nameInput:focus {
+  border-color: rgba(255, 255, 255, 0.35);
 }
 
 #nameInput::placeholder {
-  color: #b9aebf;
+  color: rgba(230, 235, 244, 0.35);
   letter-spacing: 2px;
 }
 
-/* 작은 화면에서는 입력창을 조금 좁게 */
+/* 오른쪽 아래의 작은 안내 문구 */
+.hint {
+  position: fixed;
+  right: 36px;
+  bottom: 28px;
+  margin: 0;
+  z-index: 2;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: rgba(230, 235, 244, 0.28);
+  pointer-events: none;
+}
+
 @media (max-width: 600px) {
   #nameInput {
+    top: 20px;
     left: 16px;
-    width: 64px;
-    font-size: 18px;
-    padding: 18px 12px;
+    height: calc(100vh - 40px);
+    width: 50px;
+    font-size: 12px;
+  }
+
+  .hint {
+    right: 16px;
+    bottom: 16px;
   }
 }
