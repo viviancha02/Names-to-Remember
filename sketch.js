@@ -8,8 +8,10 @@
 //      · 처음엔 반투명, 다른 입자와 부딪히면 불투명해짐
 //      · 3번 부딪히면 투명해지면서 사라짐
 //      · 마우스로 꾹 누르고 3초를 버티면, 그동안 0.1초마다 무작위 색으로
-//        바뀌며 다른 입자를 50배로 밀어내고, 이름이 왼쪽 위에 세로로 남은 뒤
-//        입자는 사라짐 (중간에 떼면 아무 일도 없음)
+//        바뀌며 주위 입자를 5000배의 힘으로 끌어당김
+//        → 닿은 입자들은 A, B 모두 반투명해지며 사라짐
+//        → 이름은 왼쪽 위에 세로로 남고, 3초 뒤 입자도 사라짐
+//        (중간에 떼면 아무 일도 없음)
 //  - 어떤 입자끼리도 서로 겹치지 않습니다.
 // ============================================
 
@@ -33,9 +35,10 @@ const HIT_COOLDOWN = 12;   // 연속으로 붙어 있을 때 중복으로 세지
 const FADE_DURATION = 700; // 투명해지면서 사라지는 시간 (ms)
 
 // 입자 B를 누르고 있을 때의 값들
-const CAPTURE_DURATION = 3000; // 3초 동안 누르고 있어야 이름이 남음
-const CAPTURE_PUSH_MULT = 50;  // 그동안 다른 입자를 미는 힘 50배
-const COLOR_INTERVAL = 100;    // 0.1초마다 무작위 색으로 바뀜
+const CAPTURE_DURATION = 3000;   // 3초 동안 누르고 있어야 이름이 남음
+const ATTRACT_BASE = 0.018;      // 평소 끌어당김 힘의 기준값
+const CAPTURE_ATTRACT_MULT = 5000; // 누르고 있는 동안 주위 입자를 끌어당기는 힘 5000배
+const COLOR_INTERVAL = 100;      // 0.1초마다 무작위 색으로 바뀜
 
 // 왼쪽 위 세로 이름들의 위치와 간격
 const REM_LEFT = 32;
@@ -418,10 +421,17 @@ function updateParticles() {
       applyForce(a, b, d, dx, dy);
 
       // 두 입자가 닿았는지
-      const touchDist = (a.size + b.size) * 0.62 + 3;
+      // (겹침 방지 거리 separateParticles의 minDist = 0.7*(a+b)+4 보다 살짝 커야
+      //  서로 밀어내며 스칠 때도 "닿음"으로 감지됩니다)
+      const touchDist = (a.size + b.size) * 0.7 + 6;
       if (d < touchDist) {
-        registerTouch(a, b);
-        registerTouch(b, a);
+        if (held && (a === held || b === held)) {
+          // 누르고 있는 입자와 닿은 입자는 A, B 모두 반투명해지며 사라짐
+          startFading(a === held ? b : a);
+        } else {
+          registerTouch(a, b);
+          registerTouch(b, a);
+        }
       }
     }
   }
@@ -463,7 +473,7 @@ function updateParticles() {
       if (p === held) held = null;
       particles.splice(i, 1);
     } else if (p.fading && millis() - p.fadeStart >= FADE_DURATION) {
-      // 3번 부딪힌 입자 B: 투명해진 뒤 사라짐
+      // 3번 부딪힌 입자 B, 또는 누르고 있는 입자에 닿은 입자: 투명해진 뒤 사라짐
       if (p === held) held = null;
       particles.splice(i, 1);
     } else if (!p.isKnown && !p.capturing && !p.fading && p !== held && isOutsideWall(p)) {
@@ -496,11 +506,16 @@ function registerTouch(p, other) {
   p.hitFlashUntil = millis() + 220;
 
   // 3번 부딪히면 투명해지면서 사라짐
-  if (p.hits >= HIT_LIMIT) {
-    p.fading = true;
-    p.fadeStart = millis();
-    p.revealUntil = 0;
-  }
+  if (p.hits >= HIT_LIMIT) startFading(p);
+}
+
+// 입자가 반투명해지며 사라지기 시작
+function startFading(p) {
+  if (p.fading || p === held) return;
+
+  p.fading = true;
+  p.fadeStart = millis();
+  p.revealUntil = 0;
 }
 
 // 가까운 두 입자 사이의 힘
@@ -511,34 +526,45 @@ function applyForce(a, b, d, dx, dy) {
   const ux = dx / d; // a에서 b로 향하는 단위 벡터
   const uy = dy / d;
 
+  // 누르고 있는 입자 B는 주위 입자를 끌어당김
+  // (3초 캡처 동안 끌어당기는 힘이 5000배)
+  if (held && (a === held || b === held)) {
+    const other = a === held ? b : a;
+    const sign = a === held ? -1 : 1; // other가 held 쪽으로 움직이는 방향
+
+    let pull = (range - d) * ATTRACT_BASE * CAPTURE_ATTRACT_MULT;
+
+    // 너무 세서 한 프레임에 held를 지나쳐 버리지 않도록, 닿기 직전까지만 당김
+    pull = min(pull, d * 0.95);
+
+    other.x += ux * pull * sign;
+    other.y += uy * pull * sign;
+    return;
+  }
+
   // 둘 다 입자 A면 서로 밀지 않음
   if (a.isKnown && b.isKnown) return;
 
-  // 입자 B는 다른 입자들을 밀어냄
-  // 누르고 있는 중(3초 캡처)이면 미는 힘이 50배
+  // 입자 B는 다른 입자들을 밀어냄 (누르고 있을 때의 밀기 강화는 없음)
   const force = (range - d) * 0.012;
 
   if (!a.isKnown) {
-    const mult = a.capturing ? CAPTURE_PUSH_MULT : 1;
+    b.x += ux * force;
+    b.y += uy * force;
 
-    b.x += ux * force * mult;
-    b.y += uy * force * mult;
-
-    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (캡처 중인 B는 제자리)
-    if (!a.capturing && b.isKnown) {
+    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남
+    if (b.isKnown) {
       a.x -= ux * force;
       a.y -= uy * force;
     }
   }
 
   if (!b.isKnown) {
-    const mult = b.capturing ? CAPTURE_PUSH_MULT : 1;
+    a.x -= ux * force;
+    a.y -= uy * force;
 
-    a.x -= ux * force * mult;
-    a.y -= uy * force * mult;
-
-    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (캡처 중인 B는 제자리)
-    if (!b.capturing && a.isKnown) {
+    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남
+    if (a.isKnown) {
       b.x += ux * force;
       b.y += uy * force;
     }
@@ -740,21 +766,26 @@ function drawParticles() {
   if (held) drawParticle(held);
 }
 
-// 입자의 현재 투명도
-function particleAlpha(p) {
+// 입자의 기본 투명도
+function baseAlpha(p) {
   // 누르고 있는 입자와 캡처 중인 입자는 항상 불투명
   if (p === held || p.capturing) return 255;
 
   if (p.isKnown) return 255;
 
-  // 입자 B: 3번 부딪혀 사라지는 중이면 점점 투명하게
-  if (p.fading) {
-    const t = constrain((millis() - p.fadeStart) / FADE_DURATION, 0, 1);
-    return 255 * (1 - t);
-  }
-
   // 입자 B: 처음엔 반투명, 한 번이라도 부딪히면 불투명
   return p.hits > 0 ? 255 : 120;
+}
+
+// 입자의 현재 투명도
+function particleAlpha(p) {
+  // 3번 부딪힌 B, 또는 누르고 있는 입자에 닿은 입자는 점점 투명해지며 사라짐
+  if (p.fading) {
+    const t = constrain((millis() - p.fadeStart) / FADE_DURATION, 0, 1);
+    return baseAlpha(p) * (1 - t);
+  }
+
+  return baseAlpha(p);
 }
 
 function drawParticle(p) {

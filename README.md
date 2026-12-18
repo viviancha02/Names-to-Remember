@@ -38,7 +38,8 @@
 - **누르고 있는 동안 (3초 캡처)**
   - 누르는 순간부터 입자가 마우스를 따라옵니다.
   - 사각형 색이 **바로 무작위 색으로 바뀌고, 이후 0.1초마다** 다른 무작위 색으로 바뀝니다. 바뀌는 동안에도 입자 오른편에 이름이 계속 세로로 떠 있습니다.
-  - 누르고 있는 동안 다른 입자를 미는 힘이 **50배**가 됩니다.
+  - 누르고 있는 동안 주위 입자를 끌어당기는 힘이 **5000배**가 됩니다. (기존의 "누르면 밀어내는 힘이 세지는" 설정은 삭제)
+  - 끌려와서 누르고 있는 입자와 **닿은 입자는 A, B 모두 반투명해지며 사라집니다**(약 0.7초).
   - **3초를 채우면** 왼쪽 위에 이름이 적히고 입자는 사라집니다. (마우스를 떼지 않아도 사라짐)
   - **3초 전에 떼면** 이름은 적히지 않고, 입자는 그냥 놓여 천천히 떠다닙니다.
 - 입자가 사라질 때 입자 크기가 커지거나 하는 효과는 없습니다.
@@ -63,9 +64,9 @@
 - 입자 크기: `addParticle()` 안 `targetSize: random(20, 28)`
 - 입자 모양: `sketch.js` 맨 위 `RECT_W`, `RECT_H` (세로로 긴 비율)
 - 입자 색: `drawParticle()` 안 `fill(250, 208, 72, alpha)`
-- 입자 B의 처음 투명도: `particleAlpha()` 안 `return p.hits > 0 ? 255 : 120`
+- 입자 B의 처음 투명도: `baseAlpha()` 안 `return p.hits > 0 ? 255 : 120`
 - 3번 부딪힘·사라짐: `HIT_LIMIT`, `FADE_DURATION`
-- 3초 캡처·50배 밀기·색 바뀜 간격: `CAPTURE_DURATION`, `CAPTURE_PUSH_MULT`, `COLOR_INTERVAL`
+- 3초 캡처·끌어당김 5000배·색 바뀜 간격: `CAPTURE_DURATION`, `ATTRACT_BASE`, `CAPTURE_ATTRACT_MULT`, `COLOR_INTERVAL`
 - 무작위 색 범위: `randomRectColor()`
 - 왼쪽 위 이름 글꼴·크기: `SERIF_FONT`, `drawRemembered()` 안 `textSize(19)`
 - 왼쪽 위 이름 위치·줄 간격·띄어쓰기 높이: `REM_LEFT`, `REM_TOP`, `REM_LINE_H`, `REM_GAP`, `REM_SPACE_H`
