@@ -7,7 +7,7 @@
 //  - 입자 B : 그 밖의 이름
 //      · 처음엔 반투명, 다른 입자와 부딪히면 불투명해짐
 //      · 3번 부딪히면 투명해지면서 사라짐
-//      · 마우스로 꾹 누르고 3초를 버티면, 그동안 0.4초마다 무작위 색으로
+//      · 마우스로 꾹 누르고 3초를 버티면, 그동안 0.1초마다 무작위 색으로
 //        바뀌며 다른 입자를 50배로 밀어내고, 이름이 왼쪽 위에 세로로 남은 뒤
 //        입자는 사라짐 (중간에 떼면 아무 일도 없음)
 //  - 어떤 입자끼리도 서로 겹치지 않습니다.
@@ -35,12 +35,13 @@ const FADE_DURATION = 700; // 투명해지면서 사라지는 시간 (ms)
 // 입자 B를 누르고 있을 때의 값들
 const CAPTURE_DURATION = 3000; // 3초 동안 누르고 있어야 이름이 남음
 const CAPTURE_PUSH_MULT = 50;  // 그동안 다른 입자를 미는 힘 50배
-const COLOR_INTERVAL = 400;    // 0.4초마다 무작위 색으로 바뀜
+const COLOR_INTERVAL = 100;    // 0.1초마다 무작위 색으로 바뀜
 
 // 왼쪽 위 세로 이름들의 위치와 간격
 const REM_LEFT = 32;
 const REM_TOP = 44;
 const REM_LINE_H = 22;
+const REM_SPACE_H = 16; // 세로쓰기에서 띄어쓰기 한 칸의 높이
 const REM_GAP = 22;
 const REM_BOTTOM_MARGIN = 40;
 
@@ -193,7 +194,7 @@ function addParticle(name) {
     // 누르고 있는 동안의 상태 (3초 캡처)
     capturing: false,
     captureStart: 0,
-    flashColor: null,      // 0.4초마다 바뀌는 무작위 색
+    flashColor: null,      // 0.1초마다 바뀌는 무작위 색
     colorChangedAt: 0,
 
     // 이름을 보여주는 시간 (마우스를 올리면 갱신됨)
@@ -235,9 +236,16 @@ function rememberedSpace() {
   return height - REM_TOP - REM_BOTTOM_MARGIN;
 }
 
-// 이름 하나가 차지하는 세로 길이
+// 이름 하나가 차지하는 세로 길이 (띄어쓰기는 빈칸 높이만큼)
 function rememberedHeight(item) {
-  return max(1, item.chars.length) * REM_LINE_H;
+  let h = 0;
+
+  for (let i = 0; i < item.chars.length; i++) {
+    const ch = item.chars[i];
+    h += ch === " " ? REM_SPACE_H : REM_LINE_H;
+  }
+
+  return max(REM_LINE_H, h);
 }
 
 // 이름 전체를 세로로 이었을 때의 길이
@@ -255,7 +263,7 @@ function rememberedTotalHeight(list) {
 function makeRememberedItem(name) {
   return {
     name: name,
-    chars: Array.from(name).filter((c) => c !== " "),
+    chars: Array.from(name.trim().replace(/\s+/g, " ")), // 띄어쓰기도 글자로 보관
     born: millis(),
     x: REM_LEFT,
     y: REM_TOP,
@@ -329,16 +337,23 @@ function drawRemembered() {
   textSize(19);
 
   if (knownCount === 0) {
-    // 아직 붙잡은 이름이 없을 때: 반투명 안내 문구가 천천히 깜빡임
-    const pulse = (sin(millis() * 0.0018) + 1) / 2; // 약 3.5초 주기
+    // 아직 붙잡은 이름이 없을 때: 반투명 안내 문구가 아주 천천히 깜빡임
+    const pulse = (sin(millis() * 0.0009) + 1) / 2; // 약 7초 주기
     const alpha = lerp(28, 130, pulse);
 
     fill(240, 232, 210, alpha);
 
-    const guide = Array.from("이름을 붙잡으세요.").filter((c) => c !== " ");
+    const guide = Array.from("이름을 적고, 잡아보세요.");
+    let y = REM_TOP;
 
     for (let j = 0; j < guide.length; j++) {
-      text(guide[j], REM_LEFT, REM_TOP + j * REM_LINE_H + REM_LINE_H / 2);
+      if (guide[j] === " ") {
+        y += REM_SPACE_H; // 띄어쓰기는 빈칸으로
+        continue;
+      }
+
+      text(guide[j], REM_LEFT, y + REM_LINE_H / 2);
+      y += REM_LINE_H;
     }
 
     pop();
@@ -354,8 +369,16 @@ function drawRemembered() {
 
     fill(240, 232, 210, alpha);
 
+    let y = item.y;
+
     for (let j = 0; j < item.chars.length; j++) {
-      text(item.chars[j], item.x, item.y + j * REM_LINE_H + REM_LINE_H / 2);
+      if (item.chars[j] === " ") {
+        y += REM_SPACE_H; // 띄어쓰기는 빈칸으로
+        continue;
+      }
+
+      text(item.chars[j], item.x, y + REM_LINE_H / 2);
+      y += REM_LINE_H;
     }
   }
 
@@ -375,7 +398,7 @@ function updateParticles() {
     p.nowTouching = [];
     if (p.hitCooldown > 0) p.hitCooldown--;
 
-    // 0.4초마다 무작위 색으로 바뀜
+    // 0.1초마다 무작위 색으로 바뀜
     if (p.capturing && millis() - p.colorChangedAt >= COLOR_INTERVAL) {
       p.flashColor = randomRectColor();
       p.colorChangedAt = millis();
@@ -450,7 +473,7 @@ function updateParticles() {
   }
 }
 
-// 0.4초마다 바뀌는 무작위 색
+// 0.1초마다 바뀌는 무작위 색
 function randomRectColor() {
   return color(random(80, 255), random(80, 255), random(80, 255));
 }
@@ -646,12 +669,15 @@ function checkHover() {
     if (over && !p.wasOver) p.hoverCount++;
     if (over) {
       onParticle = true;
-      // 사라지는 중이거나 누르고 있는 입자는 이름을 따로 띄우지 않음
-      if (!p.fading && p !== held) p.revealUntil = millis() + 400;
+      // 사라지는 중이 아니면 이름 표시 (누르고 있는 동안에도 계속 표시)
+      if (!p.fading) p.revealUntil = millis() + 400;
     }
 
     p.wasOver = over;
   }
+
+  // 색이 바뀌는 동안에도 입자 옆에 이름이 계속 떠 있도록 계속 갱신
+  if (held) held.revealUntil = millis() + 400;
 
   cursor(onParticle || held ? HAND : ARROW);
 }
@@ -698,7 +724,7 @@ function startCapturing(p) {
   p.captureStart = millis();
   p.flashColor = randomRectColor();
   p.colorChangedAt = millis();
-  p.revealUntil = 0;
+  p.revealUntil = millis() + 400; // 누르는 순간부터 옆에 이름이 떠 있음
 }
 
 // --------------------------------------------
@@ -743,7 +769,7 @@ function drawParticle(p) {
 
   rectMode(CENTER);
 
-  // 평소엔 노란색, 누르고 있는 동안엔 0.4초마다 바뀌는 무작위 색
+  // 평소엔 노란색, 누르고 있는 동안엔 0.1초마다 바뀌는 무작위 색
   noStroke();
   if (p.capturing && p.flashColor) {
     stroke(255, 255, 255, 70);
@@ -766,24 +792,36 @@ function drawParticle(p) {
 
   rectMode(CORNER);
 
-  // 마우스를 올리면 전체 이름이 "오른편에 세로쓰기"로 보였다가 사라짐
-  if (p.revealUntil > millis() && !p.capturing && !p.fading) {
+  // 마우스를 올리거나 누르고 있으면 전체 이름이 "오른편에 세로쓰기"로 보임
+  if (p.revealUntil > millis() && !p.fading) {
     const left = p.revealUntil - millis();
     const textAlpha = constrain(left / 400, 0, 1) * 255;
 
-    const chars = Array.from(p.name).filter((c) => c !== " ");
+    const chars = Array.from(p.name.trim().replace(/\s+/g, " "));
     const lineH = 15;
-    const totalH = chars.length * lineH;
+    const spaceH = 10;
+
+    // 이름 전체 높이 계산 (띄어쓰기는 빈칸 높이만큼)
+    let totalH = 0;
+    for (let i = 0; i < chars.length; i++) {
+      totalH += chars[i] === " " ? spaceH : lineH;
+    }
 
     fill(235, 232, 224, textAlpha);
     textAlign(CENTER, CENTER);
     textSize(13);
 
     const tx = min(x + w / 2 + 12, width - 10);
+    let ty = y - totalH / 2;
 
     for (let i = 0; i < chars.length; i++) {
-      const ty = y - totalH / 2 + lineH / 2 + i * lineH;
-      text(chars[i], tx, ty);
+      if (chars[i] === " ") {
+        ty += spaceH; // 띄어쓰기는 빈칸으로
+        continue;
+      }
+
+      text(chars[i], tx, ty + lineH / 2);
+      ty += lineH;
     }
   }
 }
