@@ -4,20 +4,45 @@
 //  검은 화면 위를 천천히 떠다닙니다.
 //
 //  - 입자 A : 100개 목록에 있는 이름 (가운데로 끌려감, 잡을 수 없음)
-//  - 입자 B : 그 밖의 이름 (다른 입자를 밀어냄, 잡을 수 있음)
+//  - 입자 B : 그 밖의 이름
+//      · 처음엔 반투명, 다른 입자와 부딪히면 불투명해짐
+//      · 3번 부딪히면 투명해지면서 사라짐
+//      · 누르고 있는 동안 잡을 수 있음
+//      · 클릭(누르고 떼기)하면 "선택"되어 3초 동안 부풀어 오르고
+//        다른 입자를 미는 힘이 50배가 됨. 이름은 왼쪽 위에 세로로 남음
 //  - 어떤 입자끼리도 서로 겹치지 않습니다.
 // ============================================
 
 let particles = [];   // 화면을 떠다니는 입자들
-let nameInput;        // 상단 가운데 입력창 (검정 바탕에 흰 밑줄)
+let nameInput;        // 상단 가운데 입력창 (흰 밑줄)
 let held = null;      // 유저가 마우스로 잡고 있는 입자 B (없으면 null)
 let grabOffsetX = 0;  // 잡은 위치와 마우스 위치의 차이
 let grabOffsetY = 0;
+let pressX = 0;       // 마우스를 누른 위치 (클릭과 드래그 구분용)
+let pressY = 0;
+let dragMoved = false; // 누른 뒤 6px 넘게 움직였는지
 let nextId = 1;       // 입자마다 붙이는 번호
 
-// 입자 모양 비율 (노란색 직사각형)
-const RECT_W = 1.35;  // 가로
-const RECT_H = 0.82;  // 세로
+// 왼쪽 위에 세로쓰기로 남는 이름들 (선택된 입자 B의 이름)
+let remembered = [];
+
+// 입자 모양 비율 (세로로 긴 노란색 직사각형)
+const RECT_W = 0.82;  // 가로
+const RECT_H = 1.28;  // 세로
+
+// 입자 B가 3번 부딪히면 사라지기까지의 값들
+const HIT_LIMIT = 3;
+const HIT_COOLDOWN = 12;   // 연속으로 붙어 있을 때 중복으로 세지 않기 위한 대기(프레임)
+const FADE_DURATION = 700; // 투명해지면서 사라지는 시간 (ms)
+
+// 선택된 입자 B가 부풀어 오르는 값들
+const SELECT_DURATION = 3000; // 3초 동안 부풀어 오름
+const SELECT_GROW = 3.2;      // 원래 크기의 3.2배까지
+const SELECT_PUSH_MULT = 50;  // 다른 입자를 미는 힘 50배
+
+// 이름 표시 글꼴
+const UI_FONT = "'Helvetica Neue', 'Apple SD Gothic Neo', sans-serif";
+const SERIF_FONT = "'AppleMyungjo', 'Nanum Myeongjo', 'Noto Serif KR', 'Batang', serif";
 
 // 5초마다 왼쪽에서 새로운 입자 A가 들어옴
 const SPAWN_INTERVAL = 5000;
@@ -57,7 +82,7 @@ function setup() {
   createCanvas(windowWidth, windowHeight);
   describe("검은 배경 위로 작은 노란색 직사각형 입자들이 떠다니는 화면입니다.");
 
-  textFont("'Helvetica Neue', 'Apple SD Gothic Neo', sans-serif");
+  textFont(UI_FONT);
 
   // HTML 입력창을 가져와서 엔터키를 감지
   nameInput = select("#nameInput");
@@ -84,6 +109,7 @@ function draw() {
   checkHover();
   updateParticles();
   drawParticles();
+  drawRemembered(); // 왼쪽 위에 세로로 남는 이름들
 }
 
 // --------------------------------------------
@@ -141,8 +167,8 @@ function addParticle(name) {
     vy: vy,
 
     // 크기
-    size: 16,
-    targetSize: random(24, 32),
+    size: 14,
+    targetSize: random(20, 28),
 
     // 입자 A가 가운데를 도는 데 쓰는 값들
     angle: random(TWO_PI),
@@ -151,9 +177,23 @@ function addParticle(name) {
     hoverCount: 0,
     wasOver: false,
 
-    // 입자 B의 상태
-    faded: false,          // 다른 입자와 부딪히면 true (반투명)
-    lastTouches: [],       // 잡고 있을 때 이미 닿았던 상대들의 번호
+    // 입자 B의 충돌 상태
+    hits: 0,               // 다른 입자와 새로 부딪힌 횟수
+    hitCooldown: 0,        // 연속 충돌을 한 번으로 세기 위한 대기
+    hitFlashUntil: 0,      // 부딪힌 직후 잠깐 강조하는 시간
+    fading: false,         // 3번 부딪혀 투명해지며 사라지는 중
+    fadeStart: 0,
+    touching: [],          // 이전 프레임에 닿아 있던 상대들의 번호
+    nowTouching: [],       // 이번 프레임에 닿은 상대들의 번호
+
+    // 선택되어 부풀어 오르는 상태
+    selected: false,
+    selectStart: 0,
+    selectFromSize: 0,
+    selectToSize: 0,
+
+    // 잡고 있을 때 이미 닿았던 상대들의 번호 (잡은 채로 부딪히면 커짐)
+    lastTouches: [],
 
     // 이름을 보여주는 시간 (마우스를 올리면 갱신됨)
     revealUntil: 0,
@@ -186,11 +226,93 @@ function spawnKnownFromLeft() {
 }
 
 // --------------------------------------------
+//  왼쪽 위에 남는 이름 (세로쓰기, 명조체)
+// --------------------------------------------
+
+// 선택된 입자 B의 이름을 왼쪽 위 목록에 추가
+function rememberName(name) {
+  remembered.push({
+    name: name,
+    chars: Array.from(name).filter((c) => c !== " "),
+    born: millis(),
+    x: 32,
+    y: 44,
+  });
+
+  layoutRemembered();
+}
+
+// 이름들이 왼쪽 위에서부터 세로로 차례차례 놓이도록 위치 계산
+function layoutRemembered() {
+  const left = 32;
+  const top = 44;
+  const colW = 34;
+  const lineH = 22;
+  const gap = 22;
+  const bottom = height - 40;
+
+  let x = left;
+  let y = top;
+
+  for (let i = 0; i < remembered.length; i++) {
+    const item = remembered[i];
+    const h = max(1, item.chars.length) * lineH;
+
+    // 이번 칸 아래로 넘치면 오른쪽 다음 칸으로
+    if (y > top && y + h > bottom) {
+      x += colW;
+      y = top;
+    }
+
+    item.x = x;
+    item.y = y;
+    y += h + gap;
+  }
+}
+
+function drawRemembered() {
+  if (remembered.length === 0) return;
+
+  const lineH = 22;
+
+  push();
+  textFont(SERIF_FONT);
+  textAlign(CENTER, CENTER);
+  textSize(19);
+
+  for (let i = 0; i < remembered.length; i++) {
+    const item = remembered[i];
+
+    // 0.8초 동안 부드럽게 나타남
+    const alpha = constrain((millis() - item.born) / 800, 0, 1) * 235;
+
+    fill(240, 232, 210, alpha);
+
+    for (let j = 0; j < item.chars.length; j++) {
+      text(item.chars[j], item.x, item.y + j * lineH + lineH / 2);
+    }
+  }
+
+  pop();
+  textFont(UI_FONT);
+}
+
+// --------------------------------------------
 //  움직임과 충돌
 // --------------------------------------------
 
 function updateParticles() {
   let touches = []; // 잡고 있는 입자가 지금 닿아 있는 상대들의 번호
+
+  // 0) 준비: 이번 프레임 충돌 기록 비우기, 선택된 입자는 부풀리기
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+
+    p.nowTouching = [];
+    if (p.hitCooldown > 0) p.hitCooldown--;
+
+    if (p.selected) growSelected(p);
+  }
 
   // 1) 입자끼리 밀어내기 / 잡고 있으면 끌어당기기, 그리고 충돌 확인
   for (let i = 0; i < particles.length; i++) {
@@ -205,17 +327,21 @@ function updateParticles() {
       applyForce(a, b, d, dx, dy);
 
       // 두 입자가 닿았는지
-      const touchDist = a.size * 0.7 + b.size * 0.7 + 3;
+      const touchDist = (a.size + b.size) * 0.62 + 3;
       if (d < touchDist) {
-        // 입자 B는 무언가와 부딪히면 반투명 색이 됨
-        if (!a.isKnown && a !== held) a.faded = true;
-        if (!b.isKnown && b !== held) b.faded = true;
+        registerTouch(a, b);
+        registerTouch(b, a);
 
         // 잡고 있는 입자가 누구와 닿았는지 기록
         if (held === a) touches.push(b.id);
         if (held === b) touches.push(a.id);
       }
     }
+  }
+
+  // 지금 닿아 있는 상대를 다음 프레임 비교용으로 저장
+  for (let i = 0; i < particles.length; i++) {
+    particles[i].touching = particles[i].nowTouching;
   }
 
   // 2) 잡고 있는 동안 새로 닿은 상대가 있으면 조금씩 커짐
@@ -228,7 +354,7 @@ function updateParticles() {
     held.lastTouches = touches;
   }
 
-  // 3) 각자 움직이기 (뒤에서부터 지워야 배열이 안 꼬여요)
+  // 3) 각자 움직이기
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
@@ -238,10 +364,15 @@ function updateParticles() {
     } else if (p.isKnown) {
       // 입자 A: 가운데로 끌려가며 돎
       moveKnown(p);
+    } else if (p.selected) {
+      // 선택된 입자 B: 거의 제자리에 머문 채 부풀어 오름
+      p.vx *= 0.96;
+      p.vy *= 0.96;
+      p.x += p.vx;
+      p.y += p.vy;
     } else {
-      // 입자 B: 그냥 떠다니다가 벽에 닿으면 사라짐
+      // 입자 B: 그냥 떠다님 (벽 밖으로 나가면 아래 5)에서 사라짐)
       moveUnknown(p);
-      if (isOutsideWall(p)) particles.splice(i, 1);
     }
   }
 
@@ -251,11 +382,57 @@ function updateParticles() {
     clampParticles();
   }
 
-  // 밀려서 벽 밖으로 나간 입자 B는 사라짐
+  // 5) 사라질 입자 정리
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
-    if (!p.isKnown && p !== held && isOutsideWall(p)) particles.splice(i, 1);
+
+    if (p.selected && millis() - p.selectStart >= SELECT_DURATION) {
+      // 3초 동안 부풀어 오른 뒤 입자는 사라지고 이름만 남음
+      if (p === held) held = null;
+      particles.splice(i, 1);
+    } else if (p.fading && millis() - p.fadeStart >= FADE_DURATION) {
+      // 3번 부딪힌 입자 B: 투명해진 뒤 사라짐
+      if (p === held) held = null;
+      particles.splice(i, 1);
+    } else if (!p.isKnown && !p.selected && !p.fading && p !== held && isOutsideWall(p)) {
+      // 벽 밖으로 나간 입자 B는 사라짐
+      particles.splice(i, 1);
+    }
   }
+}
+
+// 입자 B가 다른 입자와 "새로" 부딪혔을 때
+function registerTouch(p, other) {
+  p.nowTouching.push(other.id);
+
+  // 입자 A, 잡고 있는 입자, 선택된 입자, 이미 사라지는 중인 입자는 세지 않음
+  if (p.isKnown || p === held || p.selected || p.fading) return;
+
+  // 이미 붙어 있던 상대라면 새 충돌이 아님
+  if (p.touching.includes(other.id)) return;
+
+  // 방금 부딪힌 직후에는 연속으로 세지 않음
+  if (p.hitCooldown > 0) return;
+
+  p.hits++;
+  p.hitCooldown = HIT_COOLDOWN;
+  p.hitFlashUntil = millis() + 220;
+
+  // 3번 부딪히면 투명해지면서 사라짐
+  if (p.hits >= HIT_LIMIT) {
+    p.fading = true;
+    p.fadeStart = millis();
+    p.revealUntil = 0;
+  }
+}
+
+// 선택된 입자 B를 3초 동안 부풀림
+function growSelected(p) {
+  const t = constrain((millis() - p.selectStart) / SELECT_DURATION, 0, 1);
+  const ease = t * t * (3 - 2 * t); // 천천히 시작해 천천히 멈춤
+
+  p.size = lerp(p.selectFromSize, p.selectToSize, ease);
+  p.targetSize = p.size;
 }
 
 // 가까운 두 입자 사이의 힘
@@ -281,15 +458,33 @@ function applyForce(a, b, d, dx, dy) {
   if (a.isKnown && b.isKnown) return;
 
   // 입자 B는 다른 입자들을 밀어냄
+  // 선택되어 부푸는 중인 B가 밀면 힘이 50배
   const force = (range - d) * 0.012;
 
   if (!a.isKnown) {
-    a.x -= ux * force;
-    a.y -= uy * force;
+    const mult = a.selected ? SELECT_PUSH_MULT : 1;
+
+    b.x += ux * force * mult;
+    b.y += uy * force * mult;
+
+    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (선택된 B는 제자리)
+    if (!a.selected && b.isKnown) {
+      a.x -= ux * force;
+      a.y -= uy * force;
+    }
   }
+
   if (!b.isKnown) {
-    b.x += ux * force;
-    b.y += uy * force;
+    const mult = b.selected ? SELECT_PUSH_MULT : 1;
+
+    a.x -= ux * force * mult;
+    a.y -= uy * force * mult;
+
+    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (선택된 B는 제자리)
+    if (!b.selected && a.isKnown) {
+      b.x += ux * force;
+      b.y += uy * force;
+    }
   }
 }
 
@@ -326,6 +521,13 @@ function separateParticles() {
       } else if (b === held) {
         a.x -= ux * overlap;
         a.y -= uy * overlap;
+      } else if (a.selected) {
+        // 선택된 입자는 제자리에 있고 상대만 밀려남
+        b.x += ux * overlap;
+        b.y += uy * overlap;
+      } else if (b.selected) {
+        a.x -= ux * overlap;
+        a.y -= uy * overlap;
       } else {
         a.x -= ux * overlap * 0.5;
         a.y -= uy * overlap * 0.5;
@@ -336,11 +538,12 @@ function separateParticles() {
   }
 }
 
-// 입자 A와 잡고 있는 입자는 화면 안에 머무르게 함
+// 입자 A, 잡고 있는 입자, 선택된 입자는 화면 안에 머무르게 함
 function clampParticles() {
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
-    if (!p.isKnown && p !== held) continue;
+
+    if (!p.isKnown && p !== held && !p.selected) continue;
 
     const r = p.size * 0.7;
     p.x = constrain(p.x, 24 + r, width - 24 - r);
@@ -382,7 +585,7 @@ function moveKnown(p) {
   p.size = lerp(p.size, p.targetSize, 0.06);
 }
 
-// 입자 B: 그냥 떠다니다가 벽에 닿으면 사라집니다
+// 입자 B: 그냥 떠다닙니다
 function moveUnknown(p) {
   p.x += p.vx;
   p.y += p.vy;
@@ -409,6 +612,11 @@ function isOutsideWall(p) {
 function checkHover() {
   let onParticle = false;
 
+  // 잡은 채로 6px 넘게 움직이면 "드래그", 아니면 "클릭(선택)"
+  if (held && dist(mouseX, mouseY, pressX, pressY) > 6) {
+    dragMoved = true;
+  }
+
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
     const over = dist(mouseX, mouseY, p.x, p.y) < p.size * 0.62 + 3;
@@ -416,7 +624,8 @@ function checkHover() {
     if (over && !p.wasOver) p.hoverCount++;
     if (over) {
       onParticle = true;
-      p.revealUntil = millis() + 400; // 커서가 위에 있는 동안 이름 표시
+      // 사라지는 중이거나 이미 선택된 입자는 이름을 따로 띄우지 않음
+      if (!p.fading && !p.selected) p.revealUntil = millis() + 400;
     }
 
     p.wasOver = over;
@@ -425,20 +634,26 @@ function checkHover() {
   cursor(onParticle || held ? HAND : ARROW);
 }
 
-// 입자를 "누르고 있는 동안" 잡는 것
-//  - 입자 B: 누르면 반투명 색을 되찾고 잡힘 (손을 떼면 놓임)
+// 입자를 누르면 "잡기" 시작
+//  - 입자 B: 누르고 있는 동안만 마우스를 따라옴 (떼면 놓임)
+//  - 누른 뒤 움직이지 않고 떼면 "선택" (3초 동안 부풀며 이름이 왼쪽 위에 남음)
 //  - 입자 A: 잡을 수 없음
 function mousePressed() {
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
+    // 사라지는 중이거나 이미 선택된 입자는 잡지 않음
+    if (p.fading || p.selected) continue;
+
     if (dist(mouseX, mouseY, p.x, p.y) < p.size * 0.62 + 3) {
       if (!p.isKnown) {
-        p.faded = false;
         p.revealUntil = millis() + 400;
         p.lastTouches = [];
         grabOffsetX = p.x - mouseX;
         grabOffsetY = p.y - mouseY;
+        pressX = mouseX;
+        pressY = mouseY;
+        dragMoved = false;
         held = p;
       }
       break;
@@ -446,14 +661,40 @@ function mousePressed() {
   }
 }
 
-// 마우스 버튼을 떼면 놓음 → 더 이상 마우스를 따라가지 않음
+// 마우스 버튼을 떼면
+//  - 드래그하지 않았으면 입자 B를 "선택"
+//  - 드래그했으면 놓음 → 더 이상 마우스를 따라가지 않음
 function mouseReleased() {
-  if (held) {
-    held.vx = random(-0.08, 0.08);
-    held.vy = random(0.06, 0.14);
-    held.lastTouches = [];
+  if (!held) return;
+
+  if (dist(mouseX, mouseY, pressX, pressY) > 6) dragMoved = true;
+
+  if (!dragMoved && !held.selected && !held.fading) {
+    startSelecting(held);
     held = null;
+    return;
   }
+
+  held.vx = random(-0.08, 0.08);
+  held.vy = random(0.06, 0.14);
+  held.lastTouches = [];
+  held = null;
+}
+
+// 입자 B를 선택: 3초 동안 부풀며 50배로 밀어내고,
+// 이름은 왼쪽 위에 세로쓰기로 남음
+function startSelecting(p) {
+  if (p.isKnown || p.selected || p.fading) return;
+
+  p.selected = true;
+  p.selectStart = millis();
+  p.selectFromSize = p.size;
+  p.selectToSize = p.targetSize * SELECT_GROW;
+  p.revealUntil = 0;
+
+  if (held === p) held = null;
+
+  rememberName(p.name);
 }
 
 // --------------------------------------------
@@ -469,6 +710,23 @@ function drawParticles() {
   if (held) drawParticle(held);
 }
 
+// 입자의 현재 투명도
+function particleAlpha(p) {
+  // 잡고 있거나 선택된 입자는 항상 불투명
+  if (p === held || p.selected) return 255;
+
+  if (p.isKnown) return 255;
+
+  // 입자 B: 3번 부딪혀 사라지는 중이면 점점 투명하게
+  if (p.fading) {
+    const t = constrain((millis() - p.fadeStart) / FADE_DURATION, 0, 1);
+    return 255 * (1 - t);
+  }
+
+  // 입자 B: 처음엔 반투명, 한 번이라도 부딪히면 불투명
+  return p.hits > 0 ? 255 : 120;
+}
+
 function drawParticle(p) {
   const bob = sin(frameCount * 0.02 + p.phase) * 1.2;
   const x = p.x;
@@ -477,20 +735,28 @@ function drawParticle(p) {
   const w = p.size * RECT_W;
   const h = p.size * RECT_H;
 
-  // 반투명(입자 B가 부딪혔을 때)이면 alpha를 낮춤
-  const alpha = p.faded ? 80 : 255;
+  const alpha = particleAlpha(p);
 
   rectMode(CENTER);
 
-  // 작은 노란색 직사각형
+  // 작은 노란색 직사각형 (세로로 긴 모양)
   noStroke();
   fill(250, 208, 72, alpha);
   rect(x, y, w, h, 2);
 
+  // 부딪힌 직후 잠깐 밝은 테두리로 강조
+  if (p.hitFlashUntil > millis() && !p.fading) {
+    noFill();
+    stroke(255, 244, 190, 220);
+    strokeWeight(1.5);
+    rect(x, y, w, h, 2);
+    noStroke();
+  }
+
   rectMode(CORNER);
 
   // 마우스를 올리면 전체 이름이 "오른편에 세로쓰기"로 보였다가 사라짐
-  if (p.revealUntil > millis()) {
+  if (p.revealUntil > millis() && !p.selected && !p.fading) {
     const left = p.revealUntil - millis();
     const textAlpha = constrain(left / 400, 0, 1) * 255;
 
@@ -513,4 +779,5 @@ function drawParticle(p) {
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
+  layoutRemembered();
 }
