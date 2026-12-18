@@ -1,14 +1,21 @@
 // ============================================
 //  Names to Remember
 //  이름을 입력하면 가운데 글자의 초성이
-//  어두운 네이비 원(파티클)이 되어 떠다닙니다.
+//  흰색 타원형 입자(검정 테두리)가 되어 떠다닙니다.
+//
+//  - 입자 A : 100개 목록에 있는 이름 (가운데로 끌려감, 잡을 수 없음)
+//  - 입자 B : 그 밖의 이름 (다른 입자를 밀어냄, 잡을 수 있음)
 // ============================================
 
-let backgroundLayer;  // 배경(빛무리)을 미리 그려둔 그림
-let particles = [];   // 화면을 떠다니는 파티클들
-let nameInput;        // 세로로 된 입력창
+let backgroundLayer;  // 배경(햇살 드는 벽)을 미리 그려둔 그림
+let particles = [];   // 화면을 떠다니는 입자들
+let nameInput;        // 상단 가운데 검정 입력창
+let held = null;      // 유저가 잡고 있는 입자 B (없으면 null)
+let grabOffsetX = 0;  // 잡은 위치와 마우스 위치의 차이
+let grabOffsetY = 0;
+let nextId = 1;       // 입자마다 붙이는 번호
 
-// 100개의 "기억할 이름" 목록
+// 100개의 "기억할 이름" 목록 (이 이름들이 입자 A)
 const KNOWN_NAMES = [
   "레오나르도 다빈치", "미켈란젤로", "빈센트 반 고흐", "파블로 피카소",
   "클로드 모네", "살바도르 달리", "앤디 워홀", "마르셀 뒤샹",
@@ -21,7 +28,7 @@ const KNOWN_NAMES = [
   "마리아 칼라스", "윤이상", "조수미", "안익태",
   "마이클 잭슨", "엘비스 프레슬리", "존 레논", "폴 매카트니",
   "프레디 머큐리", "밥 딜런", "데이비드 보위", "마돈나",
-  "휘트니 휴스턴", "스티비 원더", "루이 암스트롱", "밥 말리",
+  "휘트니 휴스턴", "스티비 원더", "스테비 원더", "루이 암스트롱", "밥 말리",
   "조용필", "서태지", "김광석", "신해철",
   "김현식", "유재하", "나훈아", "김민기",
   "윌리엄 셰익스피어", "요한 볼프강 폰 괴테", "레프 톨스토이", "표도르 도스토옙스키",
@@ -40,7 +47,7 @@ const KNOWN_NAMES = [
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
-  describe("어두운 배경 위로 네이비 원형 파티클들이 떠다니는 화면입니다.");
+  describe("햇살 드는 베이지 벽 배경 위로 흰색 타원형 입자들이 떠다니는 화면입니다.");
 
   textFont("'Helvetica Neue', 'Apple SD Gothic Neo', sans-serif");
 
@@ -86,57 +93,55 @@ function isKnownName(name) {
   return false;
 }
 
-// 한글 글자 하나에서 초성만 꺼냅니다 (한글이 아니면 그대로)
-function getInitial(char) {
-  const code = char.charCodeAt(0);
-
-  if (code < 0xac00 || code > 0xd7a3) return char;
-
-  const chosung = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
-  const index = Math.floor((code - 0xac00) / 588);
-  return chosung[index];
-}
-
 // --------------------------------------------
-//  파티클 만들기
+//  입자 만들기
 // --------------------------------------------
 
 function addParticle(name) {
-  // 이름에서 띄어쓰기를 뺀 뒤 가운데 글자를 고름
-  const letters = Array.from(name).filter((c) => c !== " ");
-  const middle = letters[Math.floor(letters.length / 2)];
-
   const isKnown = isKnownName(name);
-  const angle = random(TWO_PI);
-  const speed = random(0.15, 0.4);
+
+  // 아주 느리게 움직이도록 작은 속도를 줌
+  // 입자 B는 아래쪽으로 천천히 떠 내려가듯 시작
+  const vx = isKnown ? random(-0.05, 0.05) : random(-0.06, 0.06);
+  const vy = isKnown ? random(-0.03, 0.03) : random(0.05, 0.14);
+
+  // 입력창 바로 아래에서 태어나서 아래로 내려옴
+  const startX = width / 2 + random(-24, 24);
+  const startY = 92;
 
   particles.push({
+    id: nextId,
     name: name,
-    initial: getInitial(middle),
-    isKnown: isKnown,
+    isKnown: isKnown,      // true면 입자 A, false면 입자 B
 
     // 위치와 움직임
-    x: random(100, width - 100),
-    y: random(100, height - 100),
-    vx: cos(angle) * speed,
-    vy: sin(angle) * speed,
+    x: startX,
+    y: startY,
+    vx: vx,
+    vy: vy,
 
-    // 크기
-    size: 0,
-    targetSize: random(34, 46),
+    // 크기 (세로로 긴 타원)
+    size: 18,
+    targetSize: random(28, 36),
 
-    // 100개의 이름이 가운데를 도는 데 쓰는 값들
+    // 입자 A가 가운데를 도는 데 쓰는 값들
     angle: random(TWO_PI),
-    orbitRadius: random(90, 200),
-    spin: random(0.002, 0.006) * (random() < 0.5 ? -1 : 1),
+    orbitRadius: random(100, 210),
+    spin: random(0.0008, 0.0025) * (random() < 0.5 ? -1 : 1),
     hoverCount: 0,
     wasOver: false,
 
-    // 이름을 잠깐 보여주는 시간
+    // 입자 B의 상태
+    faded: false,          // 다른 입자와 부딪히면 true (반투명)
+    lastTouches: [],       // 잡고 있을 때 이미 닿았던 상대들의 번호
+
+    // 이름을 보여주는 시간 (마우스를 올리면 갱신됨)
     revealUntil: 0,
 
     phase: random(TWO_PI),
   });
+
+  nextId++;
 }
 
 // --------------------------------------------
@@ -144,28 +149,108 @@ function addParticle(name) {
 // --------------------------------------------
 
 function updateParticles() {
-  // 1) 100개 목록에 없는 이름은 다른 원들을 밀어냅니다
+  let touches = []; // 잡고 있는 입자가 지금 닿아 있는 상대들의 번호
+
+  // 1) 입자끼리 밀어내기 / 잡고 있으면 끌어당기기, 그리고 충돌 확인
   for (let i = 0; i < particles.length; i++) {
     for (let j = i + 1; j < particles.length; j++) {
-      pushApart(particles[i], particles[j]);
+      const a = particles[i];
+      const b = particles[j];
+
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = max(0.001, sqrt(dx * dx + dy * dy));
+
+      applyForce(a, b, d, dx, dy);
+
+      // 두 타원이 닿았는지
+      const touchDist = (a.size + b.size) * 0.52;
+      if (d < touchDist) {
+        // 입자 B는 무언가와 부딪히면 반투명 색이 됨
+        if (!a.isKnown && a !== held) a.faded = true;
+        if (!b.isKnown && b !== held) b.faded = true;
+
+        // 잡고 있는 입자가 누구와 닿았는지 기록
+        if (held === a) touches.push(b.id);
+        if (held === b) touches.push(a.id);
+      }
     }
   }
 
-  // 2) 각자 움직이고, 벽을 확인합니다
-  //    (뒤에서부터 지워야 배열이 안 꼬여요)
+  // 2) 잡고 있는 동안 새로 닿은 상대가 있으면 조금씩 커짐
+  if (held) {
+    for (let i = 0; i < touches.length; i++) {
+      if (!held.lastTouches.includes(touches[i])) {
+        held.targetSize = min(held.targetSize + 5, 100);
+      }
+    }
+    held.lastTouches = touches;
+  }
+
+  // 3) 각자 움직이기 (뒤에서부터 지워야 배열이 안 꼬여요)
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
-    if (p.isKnown) {
+    if (p === held) {
+      // 유저가 잡고 있는 입자 B는 마우스를 따라옴
+      moveHeld(p);
+    } else if (p.isKnown) {
+      // 입자 A: 가운데로 끌려가며 돎
       moveKnown(p);
     } else {
+      // 입자 B: 그냥 떠다니다가 벽에 닿으면 사라짐
       moveUnknown(p);
       if (isOutsideWall(p)) particles.splice(i, 1);
     }
   }
 }
 
-// 100개의 이름: 가운데로 끌려가며 그 주위를 천천히 돕니다
+// 가까운 두 입자 사이의 힘
+function applyForce(a, b, d, dx, dy) {
+  const range = (a.size + b.size) / 2 + 30;
+  if (d >= range) return;
+
+  const ux = dx / d; // a에서 b로 향하는 단위 벡터
+  const uy = dy / d;
+
+  // 잡고 있는 입자는 밀어내는 대신 상대를 자기 쪽으로 끌어당김
+  if (held && (a === held || b === held)) {
+    const other = a === held ? b : a;
+    const sign = a === held ? -1 : 1;
+    const force = (range - d) * 0.018;
+
+    other.x += ux * force * sign;
+    other.y += uy * force * sign;
+    return;
+  }
+
+  // 둘 다 입자 A면 서로 밀지 않음
+  if (a.isKnown && b.isKnown) return;
+
+  // 입자 B는 다른 입자들을 밀어냄
+  const force = (range - d) * 0.012;
+
+  if (!a.isKnown) {
+    a.x -= ux * force;
+    a.y -= uy * force;
+  }
+  if (!b.isKnown) {
+    b.x += ux * force;
+    b.y += uy * force;
+  }
+}
+
+// 잡고 있는 입자 B
+function moveHeld(p) {
+  p.x = lerp(p.x, mouseX + grabOffsetX, 0.2);
+  p.y = lerp(p.y, mouseY + grabOffsetY, 0.2);
+  p.size = lerp(p.size, p.targetSize, 0.08);
+
+  p.vx = 0;
+  p.vy = 0;
+}
+
+// 입자 A: 가운데로 끌려가며 그 주위를 천천히 돕니다
 function moveKnown(p) {
   const cx = width / 2;
   const cy = height / 2;
@@ -176,17 +261,17 @@ function moveKnown(p) {
   p.angle += p.spin;
 
   // 힘이 세질수록 가운데에 더 가까이 돕니다
-  const radius = p.orbitRadius / (1 + strength * 0.13);
+  const radius = p.orbitRadius / (1 + strength * 0.1);
 
   const targetX = cx + cos(p.angle) * radius;
   const targetY = cy + sin(p.angle) * radius;
 
-  // 목표 지점으로 끌려가는 힘
-  const pull = 0.012 + strength * 0.008;
+  // 입력창 아래에서 시작해 천천히 자리로 끌려갑니다
+  const pull = 0.005 + strength * 0.004;
   p.x = lerp(p.x, targetX, pull);
   p.y = lerp(p.y, targetY, pull);
 
-  p.size = lerp(p.size, p.targetSize, 0.08);
+  p.size = lerp(p.size, p.targetSize, 0.06);
 
   // 벽에 부딪히면 안쪽으로 돌아옵니다
   const r = p.size / 2;
@@ -194,11 +279,11 @@ function moveKnown(p) {
   p.y = constrain(p.y, 60 + r, height - 60 - r);
 }
 
-// 100개의 이름이 아닌 경우: 그냥 떠다니다가 벽에 닿으면 사라집니다
+// 입자 B: 그냥 떠다니다가 벽에 닿으면 사라집니다
 function moveUnknown(p) {
   p.x += p.vx;
   p.y += p.vy;
-  p.size = lerp(p.size, p.targetSize, 0.08);
+  p.size = lerp(p.size, p.targetSize, 0.06);
 }
 
 function isOutsideWall(p) {
@@ -212,59 +297,56 @@ function isOutsideWall(p) {
   );
 }
 
-// 두 원이 가까우면, 목록에 없는 이름이 다른 원을 밀어냅니다
-function pushApart(a, b) {
-  if (a.isKnown && b.isKnown) return; // 둘 다 기억할 이름이면 밀지 않음
-
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const d = max(0.001, sqrt(dx * dx + dy * dy));
-
-  const minDist = (a.size + b.size) / 2 + 28;
-  if (d >= minDist) return;
-
-  const force = (minDist - d) * 0.02;
-  const ux = dx / d;
-  const uy = dy / d;
-
-  if (!a.isKnown) {
-    a.x -= ux * force;
-    a.y -= uy * force;
-  }
-  if (!b.isKnown) {
-    b.x += ux * force;
-    b.y += uy * force;
-  }
-}
-
 // --------------------------------------------
 //  마우스
 // --------------------------------------------
 
-// 커서가 원 위에 새로 올라올 때마다 끌리는 힘이 +1
+// 커서가 입자 위에 올라와 있으면 이름을 보여주고,
+// 새로 올라올 때마다 끌리는 힘이 +1
 function checkHover() {
-  let onCircle = false;
+  let onParticle = false;
 
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
-    const over = dist(mouseX, mouseY, p.x, p.y) < p.size / 2 + 4;
+    const over = dist(mouseX, mouseY, p.x, p.y) < p.size * 0.58 + 2;
 
     if (over && !p.wasOver) p.hoverCount++;
-    if (over) onCircle = true;
+    if (over) {
+      onParticle = true;
+      p.revealUntil = millis() + 400; // 커서가 위에 있는 동안 이름 표시
+    }
 
     p.wasOver = over;
   }
 
-  cursor(onCircle ? HAND : ARROW);
+  cursor(onParticle || held ? HAND : ARROW);
 }
 
-// 원을 클릭하면 이름 전체가 잠깐 나타납니다
+// 입자를 클릭하면 "잡는" 것
+//  - 입자 B: 반투명 색을 원래대로 되찾고 잡힘. 한 번 더 클릭하면 놓음
+//  - 입자 A: 잡을 수 없음
 function mousePressed() {
+  // 이미 잡고 있는 입자가 있으면 이번 클릭으로 놓음
+  if (held) {
+    held.vx = random(-0.06, 0.06);
+    held.vy = random(0.04, 0.1);
+    held.lastTouches = [];
+    held = null;
+    return;
+  }
+
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
-    if (dist(mouseX, mouseY, p.x, p.y) < p.size / 2 + 6) {
-      p.revealUntil = millis() + 1800;
+    if (dist(mouseX, mouseY, p.x, p.y) < p.size * 0.58 + 3) {
+      if (!p.isKnown) {
+        p.faded = false;
+        p.revealUntil = millis() + 400;
+        p.lastTouches = [];
+        grabOffsetX = p.x - mouseX;
+        grabOffsetY = p.y - mouseY;
+        held = p;
+      }
       break;
     }
   }
@@ -276,84 +358,94 @@ function mousePressed() {
 
 function drawParticles() {
   for (let i = 0; i < particles.length; i++) {
-    const p = particles[i];
+    if (particles[i] !== held) drawParticle(particles[i]);
+  }
 
-    const bob = sin(frameCount * 0.02 + p.phase) * 2;
-    const x = p.x;
-    const y = p.y + bob;
+  // 잡고 있는 입자는 맨 위에 그립니다
+  if (held) drawParticle(held);
+}
 
-    const glow = min(p.hoverCount, 10);
+function drawParticle(p) {
+  const bob = sin(frameCount * 0.02 + p.phase) * 1.5;
+  const x = p.x;
+  const y = p.y + bob;
 
-    noStroke();
+  const w = p.size * 0.78; // 세로로 긴 타원의 가로
+  const h = p.size * 1.15; // 세로로 긴 타원의 세로
 
-    // 은은한 빛무리
-    fill(120, 160, 220, 14 + glow * 2);
-    circle(x, y, p.size * 1.9);
+  // 반투명(입자 B가 부딪혔을 때)이면 alpha를 낮춤
+  const alpha = p.faded ? 90 : 255;
 
-    // 어두운 네이비 원
-    fill(18, 32, 64);
-    circle(x, y, p.size);
+  // 흰색 채움
+  noStroke();
+  fill(255, 255, 255, alpha);
+  ellipse(x, y, w, h);
 
-    // 얇은 테두리
-    noFill();
-    stroke(160, 190, 235, 70 + glow * 10);
-    strokeWeight(1);
-    circle(x, y, p.size);
-    noStroke();
+  // 얇은 검정 테두리
+  noFill();
+  stroke(16, 16, 16, alpha);
+  strokeWeight(p === held ? 2 : 1.5);
+  ellipse(x, y, w, h);
+  noStroke();
 
-    // 가운데 초성
-    fill(233, 239, 250, 235);
-    textStyle(NORMAL);
+  // 마우스를 올리면 전체 이름이 보였다가, 벗어나면 서서히 사라짐
+  if (p.revealUntil > millis()) {
+    const left = p.revealUntil - millis();
+    const textAlpha = constrain(left / 400, 0, 1) * 255;
+
+    fill(38, 32, 24, textAlpha);
     textAlign(CENTER, CENTER);
-    textSize(p.size * 0.44);
-    text(p.initial, x, y);
-
-    // 클릭한 원의 전체 이름 (잠깐 떴다가 사라짐)
-    if (p.revealUntil > millis()) {
-      const left = p.revealUntil - millis();
-      const alpha = constrain(left / 500, 0, 1) * 255;
-
-      fill(233, 239, 250, alpha);
-      textSize(13);
-      text(p.name, x, y - p.size / 2 - 14);
-    }
+    textSize(13);
+    text(p.name, x, y - h / 2 - 12);
   }
 }
 
 // --------------------------------------------
-//  배경 (어두운 톤 + 푸른 빛무리)
+//  배경 (햇살 드는 따뜻한 베이지 벽)
 // --------------------------------------------
 
 function makeBackground() {
   backgroundLayer = createGraphics(width, height);
   const g = backgroundLayer;
 
-  // 어두운 회색 배경
-  g.background(24, 26, 29);
+  // 1) 그늘진 벽의 기본 베이지색
+  g.background(176, 167, 151);
+  g.noStroke();
 
-  // 화면 위쪽에 걸치는 커다란 빛의 곡선 (사진 참고)
+  // 2) 햇빛을 받는 왼쪽 벽면 (사선 경계가 비교적 또렷하게)
+  g.drawingContext.filter = "blur(7px)";
+  g.fill(221, 211, 192, 235);
+  g.quad(-20, -20, width * 0.43, -20, width * 0.93, height + 20, -20, height + 20);
+
+  // 3) 왼쪽에서 비스듬히 들어오는 더 밝은 햇살 (부드럽게 퍼짐)
   g.drawingContext.filter = "blur(40px)";
-  g.noFill();
-  g.stroke(150, 180, 220, 28);
-  g.strokeWeight(130);
-  g.ellipse(width * 0.5, height * 1.4, width * 1.7, height * 1.9);
+  g.fill(248, 238, 216, 150);
+  g.quad(0, 0, width * 0.2, 0, width * 0.55, height, 0, height * 0.9);
 
-  g.stroke(200, 218, 240, 55);
-  g.strokeWeight(20);
-  g.ellipse(width * 0.5, height * 1.4, width * 1.7, height * 1.9);
+  // 4) 오른쪽 위의 그늘진 벽면을 조금 더 어둡게
+  g.drawingContext.filter = "blur(30px)";
+  g.fill(120, 108, 90, 60);
+  g.quad(width * 0.6, 0, width, 0, width, height * 0.6, width * 0.8, height);
+
   g.drawingContext.filter = "none";
 
-  // 가장자리를 살짝 어둡게 (비네팅)
+  // 4) 왼쪽 가장자리의 창틀 느낌 (얇은 세로 선)
+  g.fill(120, 108, 88, 60);
+  g.rect(0, 0, 7, height);
+  g.fill(240, 230, 208, 110);
+  g.rect(7, 0, 10, height);
+
+  // 5) 가장자리를 부드럽게 어둡게 (비네팅)
   const vignette = g.drawingContext.createRadialGradient(
-    width / 2,
-    height / 2,
-    height * 0.2,
-    width / 2,
-    height / 2,
+    width * 0.45,
+    height * 0.45,
+    height * 0.25,
+    width * 0.5,
+    height * 0.5,
     max(width, height) * 0.8
   );
-  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vignette.addColorStop(1, "rgba(0, 0, 0, 0.45)");
+  vignette.addColorStop(0, "rgba(70, 58, 40, 0)");
+  vignette.addColorStop(1, "rgba(70, 58, 40, 0.35)");
   g.drawingContext.fillStyle = vignette;
   g.drawingContext.fillRect(0, 0, width, height);
 }

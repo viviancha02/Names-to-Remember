@@ -4,7 +4,7 @@ html, body {
   padding: 0;
   height: 100%;
   overflow: hidden;
-  background: #181a1d;
+  background: #b3aa99;
   font-family: "Helvetica Neue", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 
@@ -23,52 +23,48 @@ body::after {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  opacity: 0.7;
+  opacity: 0.4;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px;
 }
 
-/* 심플한 세로 입력창 */
+/* 가운데 상단의 검정 직사각형 입력창 */
 #nameInput {
   position: fixed;
-  top: 32px;
-  left: 36px;
-  width: 58px;
-  height: calc(100vh - 64px);
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(240px, calc(100vw - 48px));
+  height: 34px;
   box-sizing: border-box;
 
-  padding: 18px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 8px 14px 0;
+  border: none;
   border-radius: 0;
   outline: none;
   resize: none;
+  overflow: hidden;
+  white-space: nowrap;
 
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: #0d0c0b;
 
-  writing-mode: vertical-rl;
-  text-orientation: upright;
+  /* 글자색은 배경(베이지)과 같은 색 */
+  color: #e2d8c4;
+  caret-color: #e2d8c4;
 
   font-family: inherit;
   font-size: 13px;
-  letter-spacing: 3px;
-  line-height: 1.5;
-  color: #e6ebf4;
-  caret-color: #c8d6ee;
+  letter-spacing: 1.2px;
+  line-height: 18px;
+  text-align: center;
 
   z-index: 2;
-  transition: border-color 0.3s ease;
-}
-
-#nameInput:focus {
-  border-color: rgba(255, 255, 255, 0.35);
 }
 
 #nameInput::placeholder {
-  color: rgba(230, 235, 244, 0.35);
-  letter-spacing: 2px;
+  color: rgba(226, 216, 196, 0.45);
+  letter-spacing: 1.2px;
 }
 
 /* 오른쪽 아래의 작은 안내 문구 */
@@ -81,21 +77,19 @@ body::after {
   font-size: 10px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: rgba(230, 235, 244, 0.28);
+  color: rgba(52, 44, 34, 0.5);
   pointer-events: none;
 }
 
 @media (max-width: 600px) {
   #nameInput {
-    top: 20px;
-    left: 16px;
-    height: calc(100vh - 40px);
-    width: 50px;
-    font-size: 12px;
+    top: 24px;
+    width: calc(100vw - 32px);
   }
 
   .hint {
     right: 16px;
     bottom: 16px;
+    font-size: 9px;
   }
 }
