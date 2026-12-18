@@ -102,8 +102,8 @@ function addParticle(name) {
 
   // 아주 느리게 움직이도록 작은 속도를 줌
   // 입자 B는 아래쪽으로 천천히 떠 내려가듯 시작
-  const vx = isKnown ? random(-0.05, 0.05) : random(-0.06, 0.06);
-  const vy = isKnown ? random(-0.03, 0.03) : random(0.05, 0.14);
+  const vx = isKnown ? random(-0.05, 0.05) : random(-0.08, 0.08);
+  const vy = isKnown ? random(-0.03, 0.03) : random(0.07, 0.16);
 
   // 입력창 바로 아래에서 태어나서 아래로 내려옴
   const startX = width / 2 + random(-24, 24);
@@ -328,8 +328,8 @@ function checkHover() {
 function mousePressed() {
   // 이미 잡고 있는 입자가 있으면 이번 클릭으로 놓음
   if (held) {
-    held.vx = random(-0.06, 0.06);
-    held.vy = random(0.04, 0.1);
+    held.vx = random(-0.08, 0.08);
+    held.vy = random(0.06, 0.14);
     held.lastTouches = [];
     held = null;
     return;
