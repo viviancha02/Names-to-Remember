@@ -6,7 +6,7 @@
 //  - 입자 A : 100개 목록에 있는 이름 (가운데로 끌려감, 잡을 수 없음)
 //  - 입자 B : 그 밖의 이름
 //      · 처음엔 반투명, 다른 입자와 부딪히면 불투명해짐
-//      · 3번 부딪히면 투명해지면서 사라짐
+//        (일반 충돌만으로는 사라지지 않음)
 //      · 마우스로 꾹 누르고 3초를 버티면, 그동안 0.1초마다 무작위 색으로
 //        바뀌며 주위 입자를 5000배의 힘으로 끌어당김
 //        → 닿은 입자들은 A, B 모두 반투명해지며 사라짐
@@ -29,8 +29,7 @@ let remembered = [];
 const RECT_W = 0.82;  // 가로
 const RECT_H = 1.28;  // 세로
 
-// 입자 B가 3번 부딪히면 사라지기까지의 값들
-const HIT_LIMIT = 3;
+// 입자 B의 충돌·사라짐 값들
 const HIT_COOLDOWN = 12;   // 연속으로 붙어 있을 때 중복으로 세지 않기 위한 대기(프레임)
 const FADE_DURATION = 700; // 투명해지면서 사라지는 시간 (ms)
 
@@ -189,7 +188,7 @@ function addParticle(name) {
     hits: 0,               // 다른 입자와 새로 부딪힌 횟수
     hitCooldown: 0,        // 연속 충돌을 한 번으로 세기 위한 대기
     hitFlashUntil: 0,      // 부딪힌 직후 잠깐 강조하는 시간
-    fading: false,         // 3번 부딪혀 투명해지며 사라지는 중
+    fading: false,         // 누르고 있는 입자와 닿아 투명해지며 사라지는 중
     fadeStart: 0,
     touching: [],          // 이전 프레임에 닿아 있던 상대들의 번호
     nowTouching: [],       // 이번 프레임에 닿은 상대들의 번호
@@ -422,7 +421,7 @@ function updateParticles() {
 
       // 두 입자가 닿았는지
       // (겹침 방지 거리 separateParticles의 minDist = 0.7*(a+b)+4 보다 살짝 커야
-      //  서로 밀어내며 스칠 때도 "닿음"으로 감지됩니다)
+      //  서로 밀어내며 스칠 때나 누르고 있는 입자에 끌려와 닿을 때 감지됩니다)
       const touchDist = (a.size + b.size) * 0.7 + 6;
       if (d < touchDist) {
         if (held && (a === held || b === held)) {
@@ -473,7 +472,7 @@ function updateParticles() {
       if (p === held) held = null;
       particles.splice(i, 1);
     } else if (p.fading && millis() - p.fadeStart >= FADE_DURATION) {
-      // 3번 부딪힌 입자 B, 또는 누르고 있는 입자에 닿은 입자: 투명해진 뒤 사라짐
+      // 누르고 있는 입자에 닿은 입자: 투명해진 뒤 사라짐
       if (p === held) held = null;
       particles.splice(i, 1);
     } else if (!p.isKnown && !p.capturing && !p.fading && p !== held && isOutsideWall(p)) {
@@ -505,8 +504,8 @@ function registerTouch(p, other) {
   p.hitCooldown = HIT_COOLDOWN;
   p.hitFlashUntil = millis() + 220;
 
-  // 3번 부딪히면 투명해지면서 사라짐
-  if (p.hits >= HIT_LIMIT) startFading(p);
+  // 일반 충돌은 불투명해지고 잠깐 강조될 뿐, 사라지게 하지는 않음
+  // (사라지는 것은 오직 누르고 있는 입자에 닿았을 때뿐)
 }
 
 // 입자가 반투명해지며 사라지기 시작
@@ -779,7 +778,7 @@ function baseAlpha(p) {
 
 // 입자의 현재 투명도
 function particleAlpha(p) {
-  // 3번 부딪힌 B, 또는 누르고 있는 입자에 닿은 입자는 점점 투명해지며 사라짐
+  // 누르고 있는 입자에 닿은 입자는 점점 투명해지며 사라짐
   if (p.fading) {
     const t = constrain((millis() - p.fadeStart) / FADE_DURATION, 0, 1);
     return baseAlpha(p) * (1 - t);
