@@ -7,23 +7,20 @@
 //  - 입자 B : 그 밖의 이름
 //      · 처음엔 반투명, 다른 입자와 부딪히면 불투명해짐
 //      · 3번 부딪히면 투명해지면서 사라짐
-//      · 누르고 있는 동안 잡을 수 있음
-//      · 클릭(누르고 떼기)하면 "선택"되어 3초 동안 부풀어 오르고
-//        다른 입자를 미는 힘이 50배가 됨. 이름은 왼쪽 위에 세로로 남음
+//      · 마우스로 꾹 누르고 3초를 버티면, 그동안 0.4초마다 무작위 색으로
+//        바뀌며 다른 입자를 50배로 밀어내고, 이름이 왼쪽 위에 세로로 남은 뒤
+//        입자는 사라짐 (중간에 떼면 아무 일도 없음)
 //  - 어떤 입자끼리도 서로 겹치지 않습니다.
 // ============================================
 
 let particles = [];   // 화면을 떠다니는 입자들
 let nameInput;        // 상단 가운데 입력창 (흰 밑줄)
-let held = null;      // 유저가 마우스로 잡고 있는 입자 B (없으면 null)
+let held = null;      // 유저가 마우스로 누르고 있는 입자 B (없으면 null)
 let grabOffsetX = 0;  // 잡은 위치와 마우스 위치의 차이
 let grabOffsetY = 0;
-let pressX = 0;       // 마우스를 누른 위치 (클릭과 드래그 구분용)
-let pressY = 0;
-let dragMoved = false; // 누른 뒤 6px 넘게 움직였는지
 let nextId = 1;       // 입자마다 붙이는 번호
 
-// 왼쪽 위에 세로쓰기로 남는 이름들 (선택된 입자 B의 이름)
+// 왼쪽 위에 세로쓰기로 남는 이름들 (3초 동안 붙잡은 입자 B의 이름)
 let remembered = [];
 
 // 입자 모양 비율 (세로로 긴 노란색 직사각형)
@@ -35,10 +32,17 @@ const HIT_LIMIT = 3;
 const HIT_COOLDOWN = 12;   // 연속으로 붙어 있을 때 중복으로 세지 않기 위한 대기(프레임)
 const FADE_DURATION = 700; // 투명해지면서 사라지는 시간 (ms)
 
-// 선택된 입자 B가 부풀어 오르는 값들
-const SELECT_DURATION = 3000; // 3초 동안 부풀어 오름
-const SELECT_GROW = 3.2;      // 원래 크기의 3.2배까지
-const SELECT_PUSH_MULT = 50;  // 다른 입자를 미는 힘 50배
+// 입자 B를 누르고 있을 때의 값들
+const CAPTURE_DURATION = 3000; // 3초 동안 누르고 있어야 이름이 남음
+const CAPTURE_PUSH_MULT = 50;  // 그동안 다른 입자를 미는 힘 50배
+const COLOR_INTERVAL = 400;    // 0.4초마다 무작위 색으로 바뀜
+
+// 왼쪽 위 세로 이름들의 위치와 간격
+const REM_LEFT = 32;
+const REM_TOP = 44;
+const REM_LINE_H = 22;
+const REM_GAP = 22;
+const REM_BOTTOM_MARGIN = 40;
 
 // 이름 표시 글꼴
 const UI_FONT = "'Helvetica Neue', 'Apple SD Gothic Neo', sans-serif";
@@ -109,7 +113,7 @@ function draw() {
   checkHover();
   updateParticles();
   drawParticles();
-  drawRemembered(); // 왼쪽 위에 세로로 남는 이름들
+  drawRemembered(); // 왼쪽 위에 세로로 남는 이름들 (또는 안내 문구)
 }
 
 // --------------------------------------------
@@ -186,14 +190,11 @@ function addParticle(name) {
     touching: [],          // 이전 프레임에 닿아 있던 상대들의 번호
     nowTouching: [],       // 이번 프레임에 닿은 상대들의 번호
 
-    // 선택되어 부풀어 오르는 상태
-    selected: false,
-    selectStart: 0,
-    selectFromSize: 0,
-    selectToSize: 0,
-
-    // 잡고 있을 때 이미 닿았던 상대들의 번호 (잡은 채로 부딪히면 커짐)
-    lastTouches: [],
+    // 누르고 있는 동안의 상태 (3초 캡처)
+    capturing: false,
+    captureStart: 0,
+    flashColor: null,      // 0.4초마다 바뀌는 무작위 색
+    colorChangedAt: 0,
 
     // 이름을 보여주는 시간 (마우스를 올리면 갱신됨)
     revealUntil: 0,
@@ -229,56 +230,121 @@ function spawnKnownFromLeft() {
 //  왼쪽 위에 남는 이름 (세로쓰기, 명조체)
 // --------------------------------------------
 
-// 선택된 입자 B의 이름을 왼쪽 위 목록에 추가
-function rememberName(name) {
-  remembered.push({
+// 왼쪽 위 칸에 들어갈 수 있는 세로 길이
+function rememberedSpace() {
+  return height - REM_TOP - REM_BOTTOM_MARGIN;
+}
+
+// 이름 하나가 차지하는 세로 길이
+function rememberedHeight(item) {
+  return max(1, item.chars.length) * REM_LINE_H;
+}
+
+// 이름 전체를 세로로 이었을 때의 길이
+function rememberedTotalHeight(list) {
+  let total = 0;
+
+  for (let i = 0; i < list.length; i++) {
+    total += rememberedHeight(list[i]);
+    if (i < list.length - 1) total += REM_GAP;
+  }
+
+  return total;
+}
+
+function makeRememberedItem(name) {
+  return {
     name: name,
     chars: Array.from(name).filter((c) => c !== " "),
     born: millis(),
-    x: 32,
-    y: 44,
-  });
+    x: REM_LEFT,
+    y: REM_TOP,
+  };
+}
+
+// 세로 칸에 이름을 추가
+//  - 자리가 남으면 맨 아래에 추가
+//  - 세로 한 칸이 꽉 찼으면 기존 이름 하나를 무작위로 지우고 그 자리에 새 이름을 넣음
+function rememberName(name) {
+  const item = makeRememberedItem(name);
+
+  if (remembered.length === 0) {
+    remembered.push(item);
+    layoutRemembered();
+    return;
+  }
+
+  const needed = rememberedTotalHeight(remembered) + REM_GAP + rememberedHeight(item);
+
+  if (needed <= rememberedSpace()) {
+    remembered.push(item);
+  } else {
+    // 꽉 찼음: 기존 이름 하나를 무작위로 골라 그 자리에 새 이름을 넣음
+    const index = floor(random(remembered.length));
+    remembered[index] = item;
+
+    // 새 이름이 길어서 아래로 넘치면, 새 이름은 남기고 아래쪽 기존 이름부터 정리
+    trimRemembered(item);
+  }
 
   layoutRemembered();
 }
 
+// 세로 칸을 넘치는 이름들을 아래쪽부터 덜어냄 (keep은 남김)
+function trimRemembered(keep) {
+  while (remembered.length > 1 && rememberedTotalHeight(remembered) > rememberedSpace()) {
+    let removeAt = -1;
+
+    for (let i = remembered.length - 1; i >= 0; i--) {
+      if (remembered[i] !== keep) {
+        removeAt = i;
+        break;
+      }
+    }
+
+    if (removeAt === -1) break;
+    remembered.splice(removeAt, 1);
+  }
+}
+
 // 이름들이 왼쪽 위에서부터 세로로 차례차례 놓이도록 위치 계산
 function layoutRemembered() {
-  const left = 32;
-  const top = 44;
-  const colW = 34;
-  const lineH = 22;
-  const gap = 22;
-  const bottom = height - 40;
-
-  let x = left;
-  let y = top;
+  let y = REM_TOP;
 
   for (let i = 0; i < remembered.length; i++) {
     const item = remembered[i];
-    const h = max(1, item.chars.length) * lineH;
 
-    // 이번 칸 아래로 넘치면 오른쪽 다음 칸으로
-    if (y > top && y + h > bottom) {
-      x += colW;
-      y = top;
-    }
-
-    item.x = x;
+    item.x = REM_LEFT;
     item.y = y;
-    y += h + gap;
+    y += rememberedHeight(item) + REM_GAP;
   }
 }
 
 function drawRemembered() {
-  if (remembered.length === 0) return;
-
-  const lineH = 22;
+  const knownCount = remembered.length;
 
   push();
   textFont(SERIF_FONT);
   textAlign(CENTER, CENTER);
   textSize(19);
+
+  if (knownCount === 0) {
+    // 아직 붙잡은 이름이 없을 때: 반투명 안내 문구가 천천히 깜빡임
+    const pulse = (sin(millis() * 0.0018) + 1) / 2; // 약 3.5초 주기
+    const alpha = lerp(28, 130, pulse);
+
+    fill(240, 232, 210, alpha);
+
+    const guide = Array.from("이름을 붙잡으세요.").filter((c) => c !== " ");
+
+    for (let j = 0; j < guide.length; j++) {
+      text(guide[j], REM_LEFT, REM_TOP + j * REM_LINE_H + REM_LINE_H / 2);
+    }
+
+    pop();
+    textFont(UI_FONT);
+    return;
+  }
 
   for (let i = 0; i < remembered.length; i++) {
     const item = remembered[i];
@@ -289,7 +355,7 @@ function drawRemembered() {
     fill(240, 232, 210, alpha);
 
     for (let j = 0; j < item.chars.length; j++) {
-      text(item.chars[j], item.x, item.y + j * lineH + lineH / 2);
+      text(item.chars[j], item.x, item.y + j * REM_LINE_H + REM_LINE_H / 2);
     }
   }
 
@@ -302,19 +368,21 @@ function drawRemembered() {
 // --------------------------------------------
 
 function updateParticles() {
-  let touches = []; // 잡고 있는 입자가 지금 닿아 있는 상대들의 번호
-
-  // 0) 준비: 이번 프레임 충돌 기록 비우기, 선택된 입자는 부풀리기
+  // 0) 준비: 이번 프레임 충돌 기록 비우기, 누르고 있는 입자의 색 바꾸기
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
 
     p.nowTouching = [];
     if (p.hitCooldown > 0) p.hitCooldown--;
 
-    if (p.selected) growSelected(p);
+    // 0.4초마다 무작위 색으로 바뀜
+    if (p.capturing && millis() - p.colorChangedAt >= COLOR_INTERVAL) {
+      p.flashColor = randomRectColor();
+      p.colorChangedAt = millis();
+    }
   }
 
-  // 1) 입자끼리 밀어내기 / 잡고 있으면 끌어당기기, 그리고 충돌 확인
+  // 1) 입자끼리 밀어내기와 충돌 확인
   for (let i = 0; i < particles.length; i++) {
     for (let j = i + 1; j < particles.length; j++) {
       const a = particles[i];
@@ -331,10 +399,6 @@ function updateParticles() {
       if (d < touchDist) {
         registerTouch(a, b);
         registerTouch(b, a);
-
-        // 잡고 있는 입자가 누구와 닿았는지 기록
-        if (held === a) touches.push(b.id);
-        if (held === b) touches.push(a.id);
       }
     }
   }
@@ -344,69 +408,59 @@ function updateParticles() {
     particles[i].touching = particles[i].nowTouching;
   }
 
-  // 2) 잡고 있는 동안 새로 닿은 상대가 있으면 조금씩 커짐
-  if (held) {
-    for (let i = 0; i < touches.length; i++) {
-      if (!held.lastTouches.includes(touches[i])) {
-        held.targetSize = min(held.targetSize + 5, 100);
-      }
-    }
-    held.lastTouches = touches;
-  }
-
-  // 3) 각자 움직이기
+  // 2) 각자 움직이기
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
     if (p === held) {
-      // 유저가 잡고 있는 입자 B는 마우스를 따라옴
+      // 유저가 누르고 있는 입자 B는 마우스를 따라옴
       moveHeld(p);
     } else if (p.isKnown) {
       // 입자 A: 가운데로 끌려가며 돎
       moveKnown(p);
-    } else if (p.selected) {
-      // 선택된 입자 B: 거의 제자리에 머문 채 부풀어 오름
-      p.vx *= 0.96;
-      p.vy *= 0.96;
-      p.x += p.vx;
-      p.y += p.vy;
     } else {
-      // 입자 B: 그냥 떠다님 (벽 밖으로 나가면 아래 5)에서 사라짐)
+      // 입자 B: 그냥 떠다님 (벽 밖으로 나가면 아래 4)에서 사라짐)
       moveUnknown(p);
     }
   }
 
-  // 4) 어떤 입자끼리도 겹치지 않도록 서로 밀어내어 자리를 비켜줌
+  // 3) 어떤 입자끼리도 겹치지 않도록 서로 밀어내어 자리를 비켜줌
   for (let k = 0; k < 2; k++) {
     separateParticles();
     clampParticles();
   }
 
-  // 5) 사라질 입자 정리
+  // 4) 사라질 입자 정리, 3초를 버틴 입자는 이름을 남기고 사라짐
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
-    if (p.selected && millis() - p.selectStart >= SELECT_DURATION) {
-      // 3초 동안 부풀어 오른 뒤 입자는 사라지고 이름만 남음
+    if (p.capturing && millis() - p.captureStart >= CAPTURE_DURATION) {
+      // 누르고 있던 지 3초가 지나면: 왼쪽 위에 이름이 적히고 입자는 사라짐
+      rememberName(p.name);
       if (p === held) held = null;
       particles.splice(i, 1);
     } else if (p.fading && millis() - p.fadeStart >= FADE_DURATION) {
       // 3번 부딪힌 입자 B: 투명해진 뒤 사라짐
       if (p === held) held = null;
       particles.splice(i, 1);
-    } else if (!p.isKnown && !p.selected && !p.fading && p !== held && isOutsideWall(p)) {
+    } else if (!p.isKnown && !p.capturing && !p.fading && p !== held && isOutsideWall(p)) {
       // 벽 밖으로 나간 입자 B는 사라짐
       particles.splice(i, 1);
     }
   }
 }
 
+// 0.4초마다 바뀌는 무작위 색
+function randomRectColor() {
+  return color(random(80, 255), random(80, 255), random(80, 255));
+}
+
 // 입자 B가 다른 입자와 "새로" 부딪혔을 때
 function registerTouch(p, other) {
   p.nowTouching.push(other.id);
 
-  // 입자 A, 잡고 있는 입자, 선택된 입자, 이미 사라지는 중인 입자는 세지 않음
-  if (p.isKnown || p === held || p.selected || p.fading) return;
+  // 입자 A, 누르고 있는 입자, 이미 사라지는 중인 입자는 세지 않음
+  if (p.isKnown || p === held || p.capturing || p.fading) return;
 
   // 이미 붙어 있던 상대라면 새 충돌이 아님
   if (p.touching.includes(other.id)) return;
@@ -426,15 +480,6 @@ function registerTouch(p, other) {
   }
 }
 
-// 선택된 입자 B를 3초 동안 부풀림
-function growSelected(p) {
-  const t = constrain((millis() - p.selectStart) / SELECT_DURATION, 0, 1);
-  const ease = t * t * (3 - 2 * t); // 천천히 시작해 천천히 멈춤
-
-  p.size = lerp(p.selectFromSize, p.selectToSize, ease);
-  p.targetSize = p.size;
-}
-
 // 가까운 두 입자 사이의 힘
 function applyForce(a, b, d, dx, dy) {
   const range = a.size * 0.7 + b.size * 0.7 + 34;
@@ -443,45 +488,34 @@ function applyForce(a, b, d, dx, dy) {
   const ux = dx / d; // a에서 b로 향하는 단위 벡터
   const uy = dy / d;
 
-  // 잡고 있는 입자는 밀어내는 대신 상대를 자기 쪽으로 끌어당김
-  if (held && (a === held || b === held)) {
-    const other = a === held ? b : a;
-    const sign = a === held ? -1 : 1;
-    const force = (range - d) * 0.018;
-
-    other.x += ux * force * sign;
-    other.y += uy * force * sign;
-    return;
-  }
-
   // 둘 다 입자 A면 서로 밀지 않음
   if (a.isKnown && b.isKnown) return;
 
   // 입자 B는 다른 입자들을 밀어냄
-  // 선택되어 부푸는 중인 B가 밀면 힘이 50배
+  // 누르고 있는 중(3초 캡처)이면 미는 힘이 50배
   const force = (range - d) * 0.012;
 
   if (!a.isKnown) {
-    const mult = a.selected ? SELECT_PUSH_MULT : 1;
+    const mult = a.capturing ? CAPTURE_PUSH_MULT : 1;
 
     b.x += ux * force * mult;
     b.y += uy * force * mult;
 
-    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (선택된 B는 제자리)
-    if (!a.selected && b.isKnown) {
+    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (캡처 중인 B는 제자리)
+    if (!a.capturing && b.isKnown) {
       a.x -= ux * force;
       a.y -= uy * force;
     }
   }
 
   if (!b.isKnown) {
-    const mult = b.selected ? SELECT_PUSH_MULT : 1;
+    const mult = b.capturing ? CAPTURE_PUSH_MULT : 1;
 
     a.x -= ux * force * mult;
     a.y -= uy * force * mult;
 
-    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (선택된 B는 제자리)
-    if (!b.selected && a.isKnown) {
+    // 상대가 A면 B 자신도 반작용으로 뒤로 물러남 (캡처 중인 B는 제자리)
+    if (!b.capturing && a.isKnown) {
       b.x += ux * force;
       b.y += uy * force;
     }
@@ -521,13 +555,6 @@ function separateParticles() {
       } else if (b === held) {
         a.x -= ux * overlap;
         a.y -= uy * overlap;
-      } else if (a.selected) {
-        // 선택된 입자는 제자리에 있고 상대만 밀려남
-        b.x += ux * overlap;
-        b.y += uy * overlap;
-      } else if (b.selected) {
-        a.x -= ux * overlap;
-        a.y -= uy * overlap;
       } else {
         a.x -= ux * overlap * 0.5;
         a.y -= uy * overlap * 0.5;
@@ -538,12 +565,12 @@ function separateParticles() {
   }
 }
 
-// 입자 A, 잡고 있는 입자, 선택된 입자는 화면 안에 머무르게 함
+// 입자 A와 누르고 있는 입자는 화면 안에 머무르게 함
 function clampParticles() {
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
 
-    if (!p.isKnown && p !== held && !p.selected) continue;
+    if (!p.isKnown && p !== held) continue;
 
     const r = p.size * 0.7;
     p.x = constrain(p.x, 24 + r, width - 24 - r);
@@ -551,7 +578,7 @@ function clampParticles() {
   }
 }
 
-// 잡고 있는 입자 B
+// 누르고 있는 입자 B
 function moveHeld(p) {
   p.x = lerp(p.x, mouseX + grabOffsetX, 0.2);
   p.y = lerp(p.y, mouseY + grabOffsetY, 0.2);
@@ -612,11 +639,6 @@ function isOutsideWall(p) {
 function checkHover() {
   let onParticle = false;
 
-  // 잡은 채로 6px 넘게 움직이면 "드래그", 아니면 "클릭(선택)"
-  if (held && dist(mouseX, mouseY, pressX, pressY) > 6) {
-    dragMoved = true;
-  }
-
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i];
     const over = dist(mouseX, mouseY, p.x, p.y) < p.size * 0.62 + 3;
@@ -624,8 +646,8 @@ function checkHover() {
     if (over && !p.wasOver) p.hoverCount++;
     if (over) {
       onParticle = true;
-      // 사라지는 중이거나 이미 선택된 입자는 이름을 따로 띄우지 않음
-      if (!p.fading && !p.selected) p.revealUntil = millis() + 400;
+      // 사라지는 중이거나 누르고 있는 입자는 이름을 따로 띄우지 않음
+      if (!p.fading && p !== held) p.revealUntil = millis() + 400;
     }
 
     p.wasOver = over;
@@ -634,67 +656,49 @@ function checkHover() {
   cursor(onParticle || held ? HAND : ARROW);
 }
 
-// 입자를 누르면 "잡기" 시작
-//  - 입자 B: 누르고 있는 동안만 마우스를 따라옴 (떼면 놓임)
-//  - 누른 뒤 움직이지 않고 떼면 "선택" (3초 동안 부풀며 이름이 왼쪽 위에 남음)
+// 입자 B를 누르면 그 순간부터 잡히고, 3초 캡처가 시작됨
+//  - 누르고 있는 동안만 마우스를 따라옴
+//  - 3초를 채우면 왼쪽 위에 이름이 적히고 입자는 사라짐
+//  - 3초 전에 떼면 이름은 적히지 않고 그냥 놓임
 //  - 입자 A: 잡을 수 없음
 function mousePressed() {
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
 
-    // 사라지는 중이거나 이미 선택된 입자는 잡지 않음
-    if (p.fading || p.selected) continue;
+    // 사라지는 중이거나 이미 누르고 있는 입자는 잡지 않음
+    if (p.fading || p.capturing) continue;
 
     if (dist(mouseX, mouseY, p.x, p.y) < p.size * 0.62 + 3) {
       if (!p.isKnown) {
-        p.revealUntil = millis() + 400;
-        p.lastTouches = [];
         grabOffsetX = p.x - mouseX;
         grabOffsetY = p.y - mouseY;
-        pressX = mouseX;
-        pressY = mouseY;
-        dragMoved = false;
         held = p;
+        startCapturing(p);
       }
       break;
     }
   }
 }
 
-// 마우스 버튼을 떼면
-//  - 드래그하지 않았으면 입자 B를 "선택"
-//  - 드래그했으면 놓음 → 더 이상 마우스를 따라가지 않음
+// 마우스 버튼을 떼면: 3초를 못 채웠으므로 캡처 취소하고 놓음
 function mouseReleased() {
   if (!held) return;
 
-  if (dist(mouseX, mouseY, pressX, pressY) > 6) dragMoved = true;
-
-  if (!dragMoved && !held.selected && !held.fading) {
-    startSelecting(held);
-    held = null;
-    return;
-  }
-
+  held.capturing = false;
   held.vx = random(-0.08, 0.08);
   held.vy = random(0.06, 0.14);
-  held.lastTouches = [];
   held = null;
 }
 
-// 입자 B를 선택: 3초 동안 부풀며 50배로 밀어내고,
-// 이름은 왼쪽 위에 세로쓰기로 남음
-function startSelecting(p) {
-  if (p.isKnown || p.selected || p.fading) return;
+// 누르고 있는 동안의 캡처 시작 (첫 무작위 색으로 바로 바뀜)
+function startCapturing(p) {
+  if (p.isKnown || p.capturing || p.fading) return;
 
-  p.selected = true;
-  p.selectStart = millis();
-  p.selectFromSize = p.size;
-  p.selectToSize = p.targetSize * SELECT_GROW;
+  p.capturing = true;
+  p.captureStart = millis();
+  p.flashColor = randomRectColor();
+  p.colorChangedAt = millis();
   p.revealUntil = 0;
-
-  if (held === p) held = null;
-
-  rememberName(p.name);
 }
 
 // --------------------------------------------
@@ -712,8 +716,8 @@ function drawParticles() {
 
 // 입자의 현재 투명도
 function particleAlpha(p) {
-  // 잡고 있거나 선택된 입자는 항상 불투명
-  if (p === held || p.selected) return 255;
+  // 누르고 있는 입자와 캡처 중인 입자는 항상 불투명
+  if (p === held || p.capturing) return 255;
 
   if (p.isKnown) return 255;
 
@@ -739,13 +743,20 @@ function drawParticle(p) {
 
   rectMode(CENTER);
 
-  // 작은 노란색 직사각형 (세로로 긴 모양)
+  // 평소엔 노란색, 누르고 있는 동안엔 0.4초마다 바뀌는 무작위 색
   noStroke();
-  fill(250, 208, 72, alpha);
+  if (p.capturing && p.flashColor) {
+    stroke(255, 255, 255, 70);
+    strokeWeight(1);
+    fill(red(p.flashColor), green(p.flashColor), blue(p.flashColor), alpha);
+  } else {
+    fill(250, 208, 72, alpha);
+  }
   rect(x, y, w, h, 2);
+  noStroke();
 
   // 부딪힌 직후 잠깐 밝은 테두리로 강조
-  if (p.hitFlashUntil > millis() && !p.fading) {
+  if (p.hitFlashUntil > millis() && !p.fading && !p.capturing) {
     noFill();
     stroke(255, 244, 190, 220);
     strokeWeight(1.5);
@@ -756,7 +767,7 @@ function drawParticle(p) {
   rectMode(CORNER);
 
   // 마우스를 올리면 전체 이름이 "오른편에 세로쓰기"로 보였다가 사라짐
-  if (p.revealUntil > millis() && !p.selected && !p.fading) {
+  if (p.revealUntil > millis() && !p.capturing && !p.fading) {
     const left = p.revealUntil - millis();
     const textAlpha = constrain(left / 400, 0, 1) * 255;
 
@@ -779,5 +790,6 @@ function drawParticle(p) {
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
+  trimRemembered(null);
   layoutRemembered();
 }
